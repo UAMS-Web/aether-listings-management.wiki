@@ -3,11 +3,12 @@
 **Getting started**
 
 *   [Installation (README)](https://github.com/UAMS-Web/aether-listings-management#installation)
-*   [Walkthrough](Walkthrough)
+*   [Your first dry run](Your-first-dry-run)
 
 **Guides**
 
-*   [Task guide](Task-guide)
+*   [Going live for a brand](Going-live-for-a-brand)
+*   [Living with the daily create limit](Living-with-the-daily-create-limit)
 
 **Troubleshooting**
 
@@ -15,7 +16,13 @@
 
 **Reference**
 
-*   [Reference](Reference)
+*   [Configuration](Configuration)
+*   [Outcomes and actions](Outcomes-and-actions)
+*   [Listing fields](Listing-fields)
+*   [Hours](Hours)
+*   [Photos](Photos)
+*   [Store codes](Store-codes)
+*   [Classes](Classes)
 *   [README](https://github.com/UAMS-Web/aether-listings-management#readme)
 
 **Project**
