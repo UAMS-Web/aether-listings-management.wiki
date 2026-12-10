@@ -33,16 +33,18 @@ An outcome is settled when it is final for the content it was decided from. A re
 
 ## Updates
 
-An update compares only the fields the sync owns: `title`, `storefrontAddress`, `latlng`, `phoneNumbers`, `websiteUri`, `categories`, `profile`, `regularHours` and `specialHours`. A field the content does not state is never compared, so the sync cannot clear it. Photos, posts and questions belong to people and are never touched, except that missing photos are added.
+An update compares only the fields the sync owns: `title`, `storefrontAddress`, `phoneNumbers`, `websiteUri`, `categories`, `profile`, `regularHours` and `specialHours`. A field the content does not state is never compared, so the sync cannot clear it. The pin (`latlng`) is sent on a create and never on an update: Google refuses a pin update on a listing whose pin it manages, and one refused field fails the whole patch. Photos, posts and questions belong to people and are never touched, except that missing photos are added.
 
 Values are compared after normalization, so a formatting difference is not a change:
 
 *   Phone numbers compare by digits, without the United States country code (`+15016868149` and `(501) 686-8149` are the same).
-*   Coordinates compare to five places.
+*   Titles and descriptions compare with every run of white space (a non-breaking space, a double space, a tab) reduced to one space, because Google stores them that way.
 *   Categories compare by resource name, the additional ones in any order.
 *   Hours compare as periods in any order, and special hours only from today on.
 
 Business Profile attributes are read from Google only when the content states some, so a provider item costs no extra call. Only true or false attributes are compared. An attribute the content gives no answer for is left out, so an attribute is never turned off for want of an answer.
+
+Which attributes exist depends on the listing's primary category, and Google fails a whole attribute update that names one the listing does not take. So before writing, the sync reads the true or false attributes Google accepts for that listing (deprecated ones left out) and writes only those. The names it leaves out are listed in `attributes_skipped` on the outcome, and the rest still go. The accepted list is read only when there is an attribute to write, on a create as on an update.
 
 When a write replaces special hours already on the listing for dates the content does not state, the reason ends with `; replaces the listing's special hours on <dates>`, so hours kept by hand are seen before they go.
 
@@ -56,7 +58,7 @@ Creates stop at the daily budget and pause after a per-day refusal from Google. 
 
 ## Failures
 
-A failed call is an `error` outcome whose reason is the HTTP status and Google's own message. No credential or token appears in it. Only a rate limit (HTTP 429, or 503) is marked `retryable`. When a photo is refused, the other photos still go and the first refusal is reported with the photo's address; a rate limit ends the photo sending at once. A refused photo is not recorded as sent, so the next run sends it again.
+A failed call is an `error` outcome whose reason is the HTTP status and Google's own message.  Where Google names causes in the error's details (an error reason, or a field and its description), they follow the message in brackets. No credential or token appears in it. Only a rate limit (HTTP 429, 500, 502, 503 or 504) is marked `retryable`. When a photo is refused, the other photos still go and the first refusal is reported with the photo's address; a rate limit ends the photo sending at once. A refused photo is not recorded as sent, so the next run sends it again.
 
 ## What an outcome carries
 
@@ -68,11 +70,13 @@ A failed call is an `error` outcome whose reason is the HTTP status and Google's
 | `mode` | The mode the silo ran in, `off` when the item never reached a silo. |
 | `action`, `reason` | What was decided, and why in words for a person. |
 | `fields`, `attributes` | The fields and attributes written, or that a dry run would write. |
+| `attributes_skipped` | The attributes the content states that the listing does not take, left out of the write. |
 | `unresolved_categories` | Category names Google has no category for. They are dropped from the listing. |
 | `listing_name` | The matched or created listing's resource name, when there is one. |
 | `retryable` | Whether a failure was a rate limit that a later attempt can clear. |
 | `photos` | The addresses of the photos the run set out to send, or that a dry run would send. |
-| `photos_sent` | The addresses Google accepted in this run. The site records them against the listing and passes them back on the next run with `SyncItem::withPhotosSent()`. |
+| `photos_sent` | The addresses Google accepted in this run, and the logo addresses the listing already holds. The site records them against the listing and passes them back on the next run with `SyncItem::withPhotosSent()`. |
+| `photos_present` | The logo addresses left unsent because the listing already holds a logo. |
 | `resume_at` | For a deferred create, when it may go again, as an ISO 8601 time in Pacific time. |
 
 The run's logger receives every outcome except the skip of an item whose silo is off, since that says nothing the settings do not.
