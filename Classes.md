@@ -56,11 +56,11 @@ These are in `Storage\`. The provider binds the database stores only while the m
 
 | Class | What it is for |
 | --- | --- |
-| `ReviewStore`, `DatabaseReviewStore`, `InMemoryReviewStore` | Review versions and workflow state. `delete()` removes one review entirely; `purge()` removes expired versions. The in-memory store is for tests. |
+| `ReviewStore`, `DatabaseReviewStore`, `InMemoryReviewStore` | Review versions and workflow state. `save()` accepts reads in any order, through `ReviewMerge`; `deleteReply()` records a confirmed reply deletion; `conflicts()` and `resolveReply()` settle a doubted moderation state; `delete()` removes one review entirely; `purge()` removes expired versions. The in-memory store is for tests. |
 | `MetricStore`, `DatabaseMetricStore`, `InMemoryMetricStore` | One figure per location, metric and day. |
 | `StoredReview`, `ReviewState`, `DailyMetric` | The values the stores take and return. `ReviewState::awaitsReply()` says whether a review still wants a reply. |
 | `RetentionPolicy`, `RetentionSettings` | How many days a copy is kept, or no limit. `RetentionSettings` reads the Control Panel settings. |
-| `CopyHash`, `Timestamps`, `Models\` | Internal: the name a purged copy is recognized by, the column form of times and the table records. |
+| `ReviewMerge`, `CopyHash`, `Timestamps`, `Models\` | Internal: which observation of a review wins, the name a purged copy is recognized by, the column form of times and the table records. |
 
 `Console\PurgeExpiredData` is the `listings-management:purge` command.
 
@@ -78,11 +78,24 @@ See [Importing existing reviews](Configuration#importing-existing-reviews).
 
 `Console\ImportListingReviews` is the `listings-management:import-reviews` command. With reviews on, the provider also binds `Client`, `ReviewsGateway` and `ReviewImport`, each only where the site has not.
 
+## Performance metrics
+
+See [Performance metrics](Configuration#performance-metrics).
+
+| Class | What it is for |
+| --- | --- |
+| `Performance\MetricSync` | `plan()` marks every synced listing to be read, `read()` reads and stores a number of them, and `results()` says where each stands. |
+| `Performance\MetricPlan` | What a plan found. |
+| `Performance\SyncMetrics` | The queued job that carries the run on. |
+| `Import\SyncedListings` | The listings of every silo's account groups that the site matches to an entry. The review import uses it too. |
+
+`Console\SyncPerformanceMetrics` is the `listings-management:sync-metrics` command. With performance on, the provider also binds `Client`, `SyncedListings`, `PerformanceGateway` and `MetricSync`, each only where the site has not.
+
 ## What the site supplies
 
 *   The entries, read into `EntryData`, and the decision of when a run happens (on a save, or by a queue or command of the site's).
 *   A `Transport`.
-*   For the review import, a `ReviewListingLookup` and a queue worker.
+*   For the review import and the metrics run, a `ReviewListingLookup` and a queue worker.
 *   A `CreateQuotaStore` that outlives a request, such as the cache.
 *   The record of photo addresses already sent, kept from each outcome's `photos_sent`.
 *   The activity log, fed by the logger closure passed to `Sync`.
