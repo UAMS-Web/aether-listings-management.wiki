@@ -1,11 +1,11 @@
-Everything the add-on ships is in the `UAMSWeb\Aether\People\ListingsManagement` namespace. The service provider registers the configuration file (merged under `aether-listings-management` and published with the tag `aether-listings-management-config`) and the Control Panel Vite build, whose script is empty. With the review and performance switches off, it registers no route, tag, permission, listener, Control Panel screen or fieldtype, and one command: the retention purge, whose scheduled run is skipped until a storage table exists. The review switch adds a second, the review import. The classes below, all in `BusinessProfile\`, are called by the site. None of the gateways stores anything. [Storage](#storage) lists what the switches add.
+Everything the add-on ships is in the `UAMSWeb\Aether\People\ListingsManagement` namespace. The service provider registers the `aether-listings-management` configuration and the Control Panel assets. It registers the listing sync and retention purge commands when the add-on boots. With the sync enabled, it adds the entry listeners, settings, activity log, and `manage listing sync` permission. The dashboard widget is available to configure and appears only when the sync is enabled and the user has permission. [Listing sync](#listing-sync) covers the sync classes, and [Storage](#storage) covers the review and performance switches.
 
-Nothing in them reads Laravel's configuration or touches the network by itself: the site passes in the settings, and a `Transport` it binds sends each request.
+Nothing in them reads Laravel's configuration or touches the network by itself: the settings are passed in, and a `Transport` sends each request. The add-on binds a transport and a quota store backed by Laravel (see [Listing sync](#listing-sync)).
 
 | Class | What it is for |
 | --- | --- |
 | `Credentials` | The OAuth client ID, client secret and refresh token. The values are marked sensitive, so a stack trace does not print them. `isComplete()` says whether all three are present. |
-| `Transport` | The one way the client reaches the network: `send(method, url, headers, body)` returns an `HttpResponse`. A request that could not be made is status 0 with the reason as the body. The site binds one backed by its HTTP client. |
+| `Transport` | The one way the client reaches the network: `send(method, url, headers, body)` returns an `HttpResponse`. A request that could not be made is status 0 with the reason as the body. |
 | `HttpResponse` | A status and a raw body. |
 | `Client` | The Google Business Profile client. Signs in with the refresh token, reads account groups, listings, categories, attributes, the attributes a listing accepts and the categories of its photos, and writes a listing's fields, a new listing, a listing's attributes and a photo. It never deletes, and never logs or returns a credential. |
 | `ApiException` | A failed Google call. The message carries the HTTP status and Google's message only. |
@@ -23,7 +23,7 @@ Nothing in them reads Laravel's configuration or touches the network by itself: 
 | `Sync` | Decides and, where the silo is live, carries out one action per item. See [Outcomes and actions](Outcomes-and-actions). |
 | `Action`, `Outcome` | What was decided, and the record of it for the activity log. |
 | `CreateQuota` | Google's daily create limit and the budget kept below it. |
-| `CreateQuotaStore`, `InMemoryCreateQuotaStore` | Where the quota keeps its pause and counts. The in-memory store lasts one run; a site supplies one that outlives a request. |
+| `CreateQuotaStore`, `InMemoryCreateQuotaStore` | Where the quota keeps its pause and counts. The in-memory store lasts one run; the container is given `Laravel\CacheCreateQuotaStore`, which outlives a job. |
 | `StoreCodeComparison` | Lists the store codes the content and the existing listings do not share. See [Store codes](Store-codes). |
 | `Values` | Narrowing for values read from decoded JSON and entry data. Internal. |
 | `ReviewsGateway`, `V4ReviewsGateway` | Read a listing's reviews a page at a time, the reviews of up to 50 listings in one call or one review, and post or delete a reply. Returns `Review`, `Reviewer`, `ReviewReply` and `ReviewPage`. |
@@ -35,7 +35,32 @@ Nothing in them reads Laravel's configuration or touches the network by itself: 
 
 Use `Client::listingIdentity()` to read a Google listing's name and store code. Use `Client::listingIdentitiesForStoreCode()` to find every exact match in one account group. The lookup follows every page and checks letter case. Both methods only read listing data.
 
-A site can implement `Notifications\ReviewListingLookup::entriesFor()` to match a review to its clinic and, where applicable, its provider. Return `null` for an excluded, unowned, unmatched or ambiguous listing. Use `Silos::owners()` to check for a single account owner and `FieldMapper::locationExcluded()` or `FieldMapper::providerExcluded()` to apply the same exclusions as the sync.
+`Notifications\ReviewListingLookup::entriesFor()` matches a review to its clinic and, where applicable, its provider. The add-on binds `Listings\EntryReviewListingLookup`; a site can bind its own. Return `null` for an excluded, unowned, unmatched or ambiguous listing. Use `Silos::owners()` to check for a single account owner and `FieldMapper::locationExcluded()` or `FieldMapper::providerExcluded()` to apply the same exclusions as the sync.
+
+## Listing sync
+
+See [Syncing a saved entry](Configuration#syncing-a-saved-entry).
+
+| Class | What it is for |
+| --- | --- |
+| `Listings\DispatchListingSync`, `Listings\SyncListingEntry` | With the sync switched on, the listener for entry saves and publications, and the job it queues. |
+| `Listings\QueueAllListings` | `queue()` queues every published location and provider, spaced out. |
+| `Listings\ListingSyncQueue`, `Listings\SyncStep` | The configured queue, and what a run did with one listing. Internal. |
+| `Console\SyncListings` | `php please listings-management:sync`. |
+| `Listings\ListingSyncRunner` | `run($entryId)` syncs one saved entry, one run at a time. A run whose inputs have not changed since a settled one makes no request. |
+| `Listings\ModeStore` | The modes saved in the Control Panel. The container is given `Laravel\FileModeStore`. |
+| `Listings\ActivityLog` | What runs did, and the listings that need a person. The container is given `Laravel\FileActivityLog`. |
+| `Dashboard\ListingSyncWidget` | The `listing_sync` dashboard widget. |
+| `Listings\SyncOverview`, `Listings\SyncBackoff`, `Laravel\QueuedSyncJobs` | What the widget shows: the figures, when a refused run tries again, and the sync's jobs on the queue. Internal. |
+| `Access\Permissions::MANAGE_SYNC` | The permission that opens the sync's Control Panel pages. |
+| `Listings\ListingSyncEntries` | The listings a saved entry asks for: a location and the providers there, or a provider at each of their locations. |
+| `Listings\ListingEntryMatcher` | The published entry or entry pair behind one Google store code, or null where it is not exactly one. |
+| `Listings\EntryReviewListingLookup` | The `ReviewListingLookup` the add-on binds. |
+| `Listings\ProviderEligibility`, `Listings\SpecialHoursSource` | The two contracts a site may bind. `Listings\EveryProviderQualifies` is the rule where it binds none. |
+| `Listings\ContentSettings` | The `content` settings: collections, the provider's locations field, the public site and its production address. |
+| `Listings\FieldList` | Reads a field value as a flat list. Internal. |
+
+The provider binds `Client`, `Silos`, `ListingEntryMatcher`, `ListingSyncEntries`, `ProviderEligibility` and `ReviewListingLookup`, each only where the site has not.
 
 ## Access
 
@@ -70,13 +95,13 @@ See [Importing existing reviews](Configuration#importing-existing-reviews).
 
 | Class | What it is for |
 | --- | --- |
-| `Notifications\ReviewListingLookup` | The interface the site binds: `entriesFor($location)` returns the entries of a synced Google location, or null for one that is excluded, unowned, unmatched or ambiguous. |
+| `Notifications\ReviewListingLookup` | `entriesFor($location)` returns the entries of a synced Google location, or null for one that is excluded, unowned, unmatched or ambiguous. |
 | `Import\ReviewImport` | `plan()` finds the synced listings, `read()` reads and stores a number of pages, and `results()` gives each listing's counts. |
 | `Import\Plan`, `Import\ListingResult` | What a plan found, and where one listing stands. |
 | `Import\ImportReviews` | The queued job that carries the import on. |
 | `BusinessProfile\UnavailableException` | An `ApiException` for a call that got no answer about what it asked: nothing was sent, or the sign-in failed. |
 
-`Console\ImportListingReviews` is the `listings-management:import-reviews` command. With reviews on, the provider also binds `Client`, `ReviewsGateway` and `ReviewImport`, each only where the site has not.
+`Console\ImportListingReviews` is the `listings-management:import-reviews` command. With reviews on, the provider also binds `ReviewsGateway` and `ReviewImport`, each only where the site has not.
 
 ## Performance metrics
 
@@ -89,13 +114,11 @@ See [Performance metrics](Configuration#performance-metrics).
 | `Performance\SyncMetrics` | The queued job that carries the run on. |
 | `Import\SyncedListings` | The listings of every silo's account groups that the site matches to an entry. The review import uses it too. |
 
-`Console\SyncPerformanceMetrics` is the `listings-management:sync-metrics` command. With performance on, the provider also binds `Client`, `SyncedListings`, `PerformanceGateway` and `MetricSync`, each only where the site has not.
+`Console\SyncPerformanceMetrics` is the `listings-management:sync-metrics` command. With performance on, the provider also binds `PerformanceGateway` and `MetricSync`, each only where the site has not.
 
 ## What the site supplies
 
-*   The entries, read into `EntryData`, and the decision of when a run happens (on a save, or by a queue or command of the site's).
-*   A `Transport`.
-*   For the review import and the metrics run, a `ReviewListingLookup` and a queue worker.
-*   A `CreateQuotaStore` that outlives a request, such as the cache.
-*   The record of photo addresses already sent, kept from each outcome's `photos_sent`.
-*   The activity log, fed by the logger closure passed to `Sync`.
+*   The Google credentials, the account groups for each silo, and the collection handles. See [Configuration](Configuration).
+*   A queue worker for the listing sync, review import, or metrics jobs the site enables.
+*   `Listings\ProviderEligibility` to apply the site's eligibility rules and `Listings\SpecialHoursSource` to supply holiday hours and closures.
+*   Shared cache storage for the listing history and create quota, and persistent storage for the saved modes and activity log.

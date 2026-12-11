@@ -15,13 +15,68 @@ No credential or account group identifier belongs in the file shipped with the a
 | `credentials.refresh_token` | text | `GOOGLE_BUSINESS_PROFILE_REFRESH_TOKEN`, else empty | A refresh token granted for the Business Profile scope. With any of the three missing, nothing is synced. |
 | `production_host` | host name | `BUSINESS_PROFILE_PRODUCTION_HOST`, else empty | The host a live silo writes from. Anywhere else a live silo runs as a dry run. Empty means no host is production, so nothing is ever written. Compared without letter case. |
 | `silos` | map of silo name to silo | empty | One brand's pair of Google account groups each. See [Silos](#silos). A location whose brand has no silo is never synced. |
-| `modes` | map of silo name to `off`, `dry-run` or `live` | empty | Each silo's mode. A silo with no mode, or a value that is not one of the three, is off. |
+| `modes` | map of silo name to `off`, `dry-run` or `live` | empty | Each silo's mode, unless one is saved on the Control Panel settings page. A silo with no mode, or a value that is not one of the three, is off. |
 | `create_budget` | whole number | `90` | The most listings created in one Pacific day. Updates do not count. See [Living with the daily create limit](Living-with-the-daily-create-limit). |
 | `mapping` | map | see [Mapping](#mapping) | Which entry field each part of a listing is read from. |
+| `content.locations`, `content.providers`, `content.organizations` | collection handles | `clinical_locations`, `people`, `organizations` | The collections listings are made from. |
+| `content.provider_locations` | field handle | `clinical_locations` | The field on a provider that names its locations. |
+| `content.public_site` | site handle | `health` | The site a provider's listing links to. |
+| `content.production_root` | URL | `https://uamshealth.com` | That site's address in production. A live provider listing is not written while the site has any other address. |
+| `sync.enabled` | boolean | `BUSINESS_PROFILE_SYNC_ENABLED`, else `false` | Enables queueing on entry events, the sync pages, and the dashboard widget display. |
+| `sync.queue.connection`, `sync.queue.name` | connection and queue names | `BUSINESS_PROFILE_SYNC_QUEUE_CONNECTION` and `BUSINESS_PROFILE_SYNC_QUEUE`, else the application's defaults | The queue the add-on uses for listing sync jobs. |
+| `sync.per_minute` | positive whole number | `4` | The maximum number of jobs the queue-all action schedules per minute. |
+| `state_path` | directory | `storage/statamic/listings-management` | Persistent storage for saved modes and the activity log. |
 | `reviews.enabled` | boolean | `BUSINESS_PROFILE_REVIEWS_ENABLED`, else `false` | Switches on review storage. See [Data retention](#data-retention). |
 | `performance.enabled` | boolean | `BUSINESS_PROFILE_PERFORMANCE_ENABLED`, else `false` | Switches on daily metric storage. See [Data retention](#data-retention). |
 
 | `access.unscoped` | boolean | `BUSINESS_PROFILE_ACCESS_UNSCOPED`, else `false` | Shows every listing to everyone holding the permission. See [Review and statistics access](#review-and-statistics-access). |
+
+## Syncing a saved entry
+
+With `sync.enabled` on (`BUSINESS_PROFILE_SYNC_ENABLED`), saving a published entry of the location or provider collection, or reaching its publication time, queues `Listings\SyncListingEntry` for it, 20 seconds later. Saves and publications inside that wait queue one job. A queue worker has to be running, and `sync.queue.connection` and `sync.queue.name` say where the job goes; a connection that runs jobs at once or drops them is refused with a warning. Nothing is queued while every silo is off. A published configuration file replaces the whole `sync` block, so one that names it carries `enabled`, `per_minute` and both `queue` keys.
+
+A site that listens for these events itself removes its listener when it switches this on, or both queue a sync. It keeps its own job class until the jobs already queued have run, since a worker cannot run a job whose class is gone.
+
+To sync by hand, run `php please listings-management:sync` with the ids of location or provider entries, or with `--all` for every published one. `--silo=<name>` limits the run to one silo, and `--dry-run` runs every silo that is not off as a dry run. It prints one line for each listing and exits non-zero for an error, a review or a stop. It refuses to start while a queued sync holds the lock, and stops at a rate limit or at the daily create pause, saying when creates resume. It neither reads nor writes the fingerprint a queued run skips on, so a listing the queue has settled is checked again. A run that is killed leaves the lock for up to an hour, and queued syncs wait it out. It does not need `sync.enabled`.
+
+## Control Panel
+
+With `sync.enabled` on, two pages are listed under Tools, both opened by the `manage listing sync` permission. No role has it until one is given it.
+
+*   **Listing sync** shows each configured silo with its account groups and sets its mode to off, dry run or live. A saved mode wins over `modes` in configuration and takes effect on the next run. Silos are defined in configuration only. The page says whether the credentials are set and never shows them. It also queues a sync of every published location and provider.
+*   **Listing sync log** lists what runs did, newest first, up to 300 entries, filtered by action and silo. A listing that already matched is not listed. A listing left for review or in error is also held under Needs attention, one entry a store code, until a later run for that store code settles. A dry run is logged and settles nothing it would have changed.
+
+### The dashboard widget
+
+The add-on registers a `listing_sync` dashboard widget. To place it on the dashboard, add it to `widgets` in `config/statamic/cp.php`:
+
+```php
+'widgets' => [['type' => 'listing_sync', 'width' => 50]],
+```
+
+The widget appears when `sync.enabled` is on and the user has the `manage listing sync` permission. It shows:
+
+*   **One status:** `Off` (every silo off), `Backed off until <time>` (the worker still has a retry for a queued run Google refused), `Creates paused until <time>` (Google refused a create for the day, or the budget is spent), `Dry run` (no silo is live), `Running` or `Idle`, in that order of precedence.
+*   **Creates sent by this site** today against `create_budget`, and on each of the last seven Pacific days. Google reports no remaining quota to this integration, so the Google Cloud console is the authority.
+*   **The queue:** the sync jobs ready now and delayed, and a count for each of the next 24 hours. It is read from a `database` or single-server `redis` queue; on any other driver it says the queue cannot be counted.
+*   **The last 24 hours:** how many log entries are creates, updates, reviews or errors, so a listing logged more than once counts each time, each linking to the log filtered to that action. A dry run counts what it would have done.
+
+The widget makes no call to Google and does not refresh itself.
+
+The saved modes and the log are two files in `storage/statamic/listings-management`, or in the directory `state_path` names. A deploy has to keep that directory, and servers that do not share storage each keep their own: bind `Listings\ModeStore` and `Listings\ActivityLog` to keep them elsewhere. While the saved modes cannot be read, every silo is off. The web server, the queue worker and the scheduler all need to read and write that directory, as they do the rest of `storage`. A run that cannot reach Google at all leaves each of its listings in error.
+
+`Listings\QueueAllListings::queue()` queues every published location and provider, spaced so that no more than `sync.per_minute` jobs (4 by default) start in a minute. Each of those jobs checks Google even where nothing changed here since the listing was last settled. It returns how many entries the pass covers, 0 with every silo off, or null where the queue connection keeps no jobs. An entry still waiting from an earlier pass is not queued again, and a save is queued as usual while a pass is waiting.
+
+The job calls `Listings\ListingSyncRunner::run($entryId)`, which syncs the listings of one location or provider entry and can be called directly. It returns the time to run again when another run holds the lock or Google has paused creates, and null when there is nothing left to do, and it throws `RateLimitedException` for a failure to retry. The add-on binds what reaches Google and what keeps the create count, so a site binds neither:
+
+*   `Transport`: `Laravel\HttpClientTransport`, which sends through Laravel's HTTP client, waits 5 seconds to connect and 20 for a reply, and follows no redirect.
+*   `CreateQuotaStore`: `Laravel\CacheCreateQuotaStore`, which keeps the day's count and any pause in the default cache. Use a cache that every worker shares and that a deploy does not clear.
+*   `Credentials`: read from the `credentials` keys. With one missing, nothing is sent to Google.
+
+A binding of the site's own replaces each. Two more bindings are optional:
+
+*   `Listings\ProviderEligibility` says which providers get listings. **With none bound, every published provider is eligible.**
+*   `Listings\SpecialHoursSource` gives a location's holiday hours and temporary changes, merged with any closures that apply to it. It receives the entry and what its mapped special hours field holds. **With none bound, no special hours are written**, and what Google holds is left as it is.
 
 ## Review and statistics access
 
@@ -50,7 +105,7 @@ The add-on has no review or statistics screens yet; the permissions and the scop
 
 ## Importing existing reviews
 
-With reviews switched on, `php artisan listings-management:import-reviews` reads the reviews already on every synced listing and stores them. The site supplies two bindings: a `Transport`, and `Notifications\ReviewListingLookup`, which names the location entry, and for a provider's listing the provider entry, of each Google location. A location the lookup answers `null` for is left out and counted in the command's output. The account groups are those of the configured silos, in every mode, and the credentials are the `credentials` keys above.
+With reviews switched on, `php artisan listings-management:import-reviews` reads the reviews already on every synced listing and stores them. `Notifications\ReviewListingLookup` names the location entry, and for a provider's listing the provider entry, of each Google location; the add-on binds one that matches store codes to published entries, and a site can bind its own instead. A location the lookup answers `null` for is left out and counted in the command's output. The account groups are those of the configured silos, in every mode, and the credentials are the `credentials` keys above.
 
 The command lists the listings and queues the reading, so a queue worker has to be running. The job allows itself 300 seconds, so set the queue connection's `retry_after` higher than that. A `sync` queue reads everything inside the command, which fails with Google's message when a read cannot be made; the place is kept.
 
@@ -67,7 +122,7 @@ Reads can finish in any order. The latest edit stays current, and the reply keep
 
 ## Performance metrics
 
-With performance switched on, `listings-management:sync-metrics` runs once a day at 06:00 (the host's scheduler and a queue worker have to be running) and stores each synced listing's daily impressions, direction requests, call, website and message clicks, bookings and menu clicks. The site supplies the same two bindings as for the review import, `Transport` and `Notifications\ReviewListingLookup`; without them the scheduled run is skipped.
+With performance switched on, `listings-management:sync-metrics` runs once a day at 06:00 (the host's scheduler and a queue worker have to be running) and stores each synced listing's daily impressions, direction requests, call, website and message clicks, bookings and menu clicks. It uses the same `Transport` and `Notifications\ReviewListingLookup` as the review import, both bound by the add-on. The scheduled run is skipped while a credential is missing from the `Credentials` binding, so a site that binds its own `Client` with credentials from somewhere else binds `Credentials` too.
 
 *   A listing read for the first time gets every day Google still returns. Google was seen to keep about 18 months.
 *   Later runs start two weeks before the last day reached, so a day Google processes late or revises within that time is stored, and a missed run loses nothing. A day processed later than that needs `--backfill`.
