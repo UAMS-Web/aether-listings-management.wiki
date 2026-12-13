@@ -28,6 +28,7 @@ No credential or account group identifier belongs in the file shipped with the a
 | `sync.per_minute` | positive whole number | `4` | The maximum number of jobs the queue-all action schedules per minute. |
 | `state_path` | directory | `storage/statamic/listings-management` | Persistent storage for saved modes and the activity log. |
 | `reviews.enabled` | boolean | `BUSINESS_PROFILE_REVIEWS_ENABLED`, else `false` | Switches on review storage. See [Data retention](#data-retention). |
+| `reviews.approval` | boolean | `BUSINESS_PROFILE_REVIEWS_APPROVAL`, else `false` | Makes every reply take the [approval path](#reply-approval). |
 | `reviews.queue.connection`, `reviews.queue.name` | connection and queue names | `BUSINESS_PROFILE_REVIEWS_QUEUE_CONNECTION` and `BUSINESS_PROFILE_REVIEWS_QUEUE`, else the application's defaults | Where a rate-limited review reply waits to be sent again. |
 | `performance.enabled` | boolean | `BUSINESS_PROFILE_PERFORMANCE_ENABLED`, else `false` | Switches on daily metric storage. See [Data retention](#data-retention). |
 
@@ -82,6 +83,14 @@ A binding of the site's own replaces each. Two more bindings are optional:
 
 ## Review and statistics access
 
+### Reply approval
+
+With `reviews.approval` on, a reply is no longer written and sent in one step. It is saved as a draft, submitted, approved by someone who wrote none of it, then sent. An approver can return it to draft. Each of submit, approve and send takes the reply checklist. Editing the text, or a change to the review itself, means it has to be approved again. Writing and submitting take `create review replies`, approving and returning take `approve review replies`, and sending takes `send review replies`, each only for a review in the user's scope. The switch is one for the whole add-on, and it needs `php artisan migrate` once after upgrading.
+
+### Reply templates
+
+A template is reusable reply text with a name, kept by the add-on and shared by every listing. Anyone writing a reply can insert one into the form and edit it before it goes on. `{location}` and `{provider}` are filled with the titles of the review's location and provider entries; one with no name to fill it stays in the text, and a reply that still holds a word in braces is not sent or submitted for approval. Holders of `manage review reply templates` add, edit and delete templates from **Reply templates** on the reviews page. Saving a template takes the reply checklist, and it needs `php artisan migrate` once after upgrading.
+
 Switching on reviews or performance adds permissions to the role editor, in the group **Google Business Profile**. No role is granted any of them on install, and super users pass every check.
 
 | Permission | Allows |
@@ -103,8 +112,6 @@ A permission says what a user may do. Which listings it applies to is the user's
 *   A review tied to no entry is visible only to users who are not limited.
 *   Setting `access.unscoped` makes the permission alone govern. **This is an exposure to choose deliberately**: review text can describe care, and everyone holding `view reviews` then sees all of it. It is for a site with no organization model.
 
-The add-on has no review or statistics screens yet; the permissions and the scope are what those screens are held to.
-
 ## Importing existing reviews
 
 With reviews switched on, `php artisan listings-management:import-reviews` reads the reviews already on every synced listing and stores them. `Notifications\ReviewListingLookup` names the location entry, and for a provider's listing the provider entry, of each Google location; the add-on binds one that matches store codes to published entries, and a site can bind its own instead. A location the lookup answers `null` for is left out and counted in the command's output. The account groups are those of the configured silos, in every mode, and the credentials are the `credentials` keys above.
@@ -120,7 +127,7 @@ The command lists the listings and queues the reading, so a queue worker has to 
 
 A review edited since it was stored keeps its earlier text as a version of its own. A review deleted at Google is not removed by the import.
 
-Reads can finish in any order. The latest edit stays current, and the reply keeps its own latest version, so an older read changes neither. A read with no reply leaves the stored one: only a confirmed deletion (`ReviewStore::deleteReply()`) clears it, and no screen or sweep calls that yet. A confirmed deletion is remembered for the storage limit, so a late read cannot bring the reply back. Where two list reads give one reply different moderation states, the import reads that listing's list again once its own pages are done and applies the state it finds.
+Reads can finish in any order. The latest edit stays current, and the reply keeps its own latest version, so an older read changes neither. A read with no reply leaves the stored one: only a confirmed deletion (`ReviewStore::deleteReply()`) clears it, which deleting a reply on the Listing reviews page does, and no sweep calls that. A confirmed deletion is remembered for the storage limit, so a late read cannot bring the reply back. Where two list reads give one reply different moderation states, the import reads that listing's list again once its own pages are done and applies the state it finds.
 
 ## Keeping reviews in step
 
@@ -153,6 +160,15 @@ With performance switched on, a user holding `view performance metrics` sees **L
 *   **Coverage.** Under the totals the page says which listings and days the figures cover, for the listings the user can see. A day with no figure counts as a zero only where Google answered every metric for that listing and day. A listing not read yet, one whose read failed and one whose days expired under the retention limit leave a gap, named by day, and the total is marked partial. When either period is not covered in full the change from the previous period is not shown. A download carries the same sentences after its rows, so a file opened later, with or without rows, still tells a missing figure from a zero.
 *   **Export.** A user holding `export performance metrics` also sees an export link that downloads the page's range and filters as a CSV file: one row for each listing, day and measure, with a header row. Adding `rollup=1` to the export address gives one row for each day and measure instead, summed over the listings the user may see, which matches the page's totals. The file holds only days Google has finalized and only listings the user may see. A text cell that starts with `=`, `+`, `-` or `@` is written with a quote in front of it so a spreadsheet shows it as text. The rows are written as they are read, so a long range does not load the whole file into memory.
 *   **The entries of each listing** are recorded when the metrics run plans its listings, so a listing shows no clinic or provider until the next run. The page names listings not read yet.
+
+## Listing reviews
+
+With reviews switched on, a user holding `view reviews` sees **Listing reviews** under Tools in the Control Panel: the stored reviews in that user's scope, newest first, 25 to a page, with the reviewer's display name, rating, text and any reply.
+
+*   **Filters.** Location, provider, rating, reply state (none, replied, waiting for Google, rejected), acknowledgement, whether a reply is needed and the dates the review was written.
+*   **Acknowledging and flagging.** A user holding `acknowledge reviews` can mark a review acknowledged, and one holding `flag reviews as needing a reply` can set or clear that a reply is needed. With nothing set, a review with no reply needs one.
+*   **Replying.** A user holding both `create review replies` and `send review replies` can write, edit and delete a reply, up to 4096 bytes. Before every send the page shows a warning and a checklist that must be confirmed, and each confirmation is recorded with the user, the time and a hash of the reply. The record holds no text and does not expire with the review. The wording is in the add-on's `lang/en/reviews.php` and is owned by compliance.
+*   **What is needed to reply.** The review sweep or import has to have recorded which Google account the listing belongs to, and the write rules for the silo apply: a silo that is off or a dry run, or a site that is not the production host, sends nothing and the page says why.
 
 ## Data retention
 

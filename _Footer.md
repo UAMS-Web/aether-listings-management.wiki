@@ -1,3 +1,3 @@
 [Home](Home) | [Your first dry run](Your-first-dry-run) | [Guides](Going-live-for-a-brand) | [Troubleshooting](Troubleshooting) | [Reference](Configuration) | [README](https://github.com/UAMS-Web/aether-listings-management#readme) | [Repository](https://github.com/UAMS-Web/aether-listings-management)
 
-Written against v0.13.0. Edit these pages in [`docs/wiki/`](https://github.com/UAMS-Web/aether-listings-management/tree/main/docs/wiki) through a pull request. The next publish overwrites edits made in the wiki.
+Written against v0.14.0. Edit these pages in [`docs/wiki/`](https://github.com/UAMS-Web/aether-listings-management/tree/main/docs/wiki) through a pull request. The next publish overwrites edits made in the wiki.
