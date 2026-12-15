@@ -1,4 +1,4 @@
-Everything the add-on ships is in the `UAMSWeb\Aether\People\ListingsManagement` namespace. The service provider registers the `aether-listings-management` configuration and the Control Panel assets. It registers the listing sync and retention purge commands when the add-on boots. With the sync enabled, it adds the entry listeners, settings, activity log, and `manage listing sync` permission. The dashboard widget is available to configure and appears only when the sync is enabled and the user has permission. [Listing sync](#listing-sync) covers the sync classes, and [Storage](#storage) covers the review and performance switches.
+Everything the add-on ships is in the `UAMSWeb\Aether\People\ListingsManagement` namespace. The service provider registers the `aether-listings-management` configuration and the Control Panel assets. It registers the listing sync and retention purge commands when the add-on boots. With the sync enabled, it adds the entry listeners, settings, activity log, and `manage listing sync` permission. `ControlPanel\Screens` lists the four screens, in navigation order, with the permission each asks for, and answers which of them a user may open and the feature switches have registered. The provider builds the Listings Management item in Tools from it, and `Http\Controllers\ListingsManagementController` is the landing screen the item opens. The dashboard widget is available to configure and appears only when the sync is enabled and the user has permission. [Listing sync](#listing-sync) covers the sync classes, and [Storage](#storage) covers the review and performance switches.
 
 Nothing in them reads Laravel's configuration or touches the network by itself: the settings are passed in, and a `Transport` sends each request. The add-on binds a transport and a quota store backed by Laravel (see [Listing sync](#listing-sync)).
 
@@ -78,13 +78,14 @@ These are in `Access\`. See [Review and statistics access](Configuration#review-
 | `Permissions` | Internal: registers the permissions. |
 | `Reviews\ReviewList`, `Reviews\ReviewFilters` | A page of the reviews a user may see, narrowed by the filters read from a request, and the location and provider choices. |
 | `Replies\ReplyHistory` | The record of each step a reply takes, with its text, the user and the time. Rows are only added, and purged only where the days to keep them are set. Each row names its review's entries, which decide who reads it once the review is gone. |
+| `Replies\ReplyChanges` | Stores each review the sweep and the import read, under the lock the add-on's own sends take, and records with no user a reply edited or written in Google's own tools (`changed`) and one Google rejected after taking it. A `changed` row is skipped where the history's newest row already shows the text live on Google, and a `rejected` row where that row is the same rejection. For an import read it also notes a stored reply the list leaves out and, once a read in a later run leaves it out again and the newest row is older than `SEND_WINDOW_SECONDS`, clears it with a `deleted` row. |
 | `Replies\ReplyCloseout` | Called as a review's last version is deleted: deletes its unsent reply and assignments, records why (expired or removed), and stops any retry queued before then. |
 | `Reviews\ClosedReviewHistory` | A page of the reply history of reviews no longer stored, limited by the user's scope against the entries the rows name. |
 | `Reviews\ReviewAssignments` | Who a review, or its reply's approval, is assigned to. |
 | `Replies\ReplyGuardrail` | The warning and checklist shown before a reply is sent (worded in `lang/en/reviews.php`, owned by compliance), and the record that a person acknowledged them. The record keeps hashes, not text. |
 | `Replies\ListingAccounts` | The Google account of a stored listing, as the review sweep or import recorded it. |
 
-`Http\Controllers\ReviewsController` is the Listing reviews page and the reply history of deleted reviews.
+`Http\Controllers\ReviewsController` is the Listings Reviews page and the reply history of deleted reviews.
 
 ## Storage
 
@@ -133,7 +134,7 @@ See [Performance metrics](Configuration#performance-metrics).
 | `Performance\ListingDirectory`, `Performance\EntryListingDirectory`, `Performance\ListingInfo` | The synced listings with their entries, names and service lines. The add-on reads them from the entries; a site can bind its own directory. |
 | `Import\SyncedListings` | The listings of every silo's account groups that the site matches to an entry. The review import uses it too. |
 
-`Http\Controllers\PerformanceController` is the Listing statistics page. `Console\SyncPerformanceMetrics` is the `listings-management:sync-metrics` command. With performance on, the provider also binds `PerformanceGateway` and `MetricSync`, each only where the site has not.
+`Http\Controllers\PerformanceController` is the Listings Statistics page. `Console\SyncPerformanceMetrics` is the `listings-management:sync-metrics` command. With performance on, the provider also binds `PerformanceGateway` and `MetricSync`, each only where the site has not.
 
 ## What the site supplies
 
